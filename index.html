@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TimberFlow Ply - Stock & Challan App</title>
+  <meta name="theme-color" content="#7c2d12" />
+  <link rel="manifest" href="manifest.json" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS for Excel Export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f8f5f1; color: #1c1917; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="pb-20">
+
+  <!-- LOGIN OVERLAY -->
+  <div id="loginModal" class="fixed inset-0 z-50 bg-stone-900/90 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+      <div class="flex items-center gap-3 mb-4">
+        <div class="w-11 h-11 rounded-xl bg-amber-900 text-amber-50 flex items-center justify-center font-bold text-xl">T</div>
+        <div>
+          <h1 class="text-xl font-bold text-stone-900">TimberFlow Ply</h1>
+          <p class="text-xs text-stone-500">Stock & Challan / स्टॉक और चालान</p>
+        </div>
+      </div>
+
+      <p class="text-sm text-stone-600 mb-3">Select Role / रोल चुनें:</p>
+      <div class="grid grid-cols-2 gap-2 mb-4">
+        <button id="roleOwnerBtn" onclick="selectRole('owner')" class="py-2.5 rounded-xl border-2 border-amber-900 bg-amber-50 text-amber-900 font-semibold text-sm">Owner / मालिक</button>
+        <button id="roleStaffBtn" onclick="selectRole('staff')" class="py-2.5 rounded-xl border border-stone-200 bg-white text-stone-700 font-semibold text-sm">Staff / स्टाफ</button>
+      </div>
+
+      <label class="block text-xs font-medium text-stone-600 mb-1">Enter PIN / पिन डालें</label>
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="6" placeholder="Default: Owner 1234 | Staff 0000" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-amber-800 text-center tracking-widest text-lg mb-3" />
+      <p id="loginError" class="text-xs text-red-600 mb-3 hidden">Wrong PIN / गलत पिन</p>
+
+      <button onclick="doLogin()" class="w-full py-3 rounded-xl bg-amber-900 hover:bg-amber-800 text-white font-semibold text-sm shadow-sm">
+        Login / लॉगिन करें
+      </button>
+      <p class="text-[11px] text-stone-400 text-center mt-3">Owner PIN: 1234 • Staff PIN: 0000</p>
+    </div>
+  </div>
+
+  <!-- HEADER -->
+  <header class="sticky top-0 z-30 bg-amber-950 text-amber-50 shadow-md px-4 py-3">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-lg font-bold tracking-tight">TimberFlow Ply</h1>
+          <span id="roleBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 font-semibold uppercase">OWNER</span>
+        </div>
+        <p class="text-[11px] text-amber-200/80">Greenply • CenturyPly • Everest</p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="resetZeroBtn" onclick="openResetModal()" class="text-[11px] px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-medium">Reset 0</button>
+        <button onclick="exportExcel()" class="text-[11px] px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Excel</button>
+        <button onclick="logout()" class="text-[11px] px-2.5 py-1.5 rounded-lg bg-stone-700 hover:bg-stone-600 text-white font-medium">Exit</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT -->
+  <main class="max-w-3xl mx-auto px-3 pt-4">
+
+    <!-- TAB 1: STOCK -->
+    <section id="tab-stock" class="space-y-3">
+      <!-- KPI CARDS -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="bg-white rounded-xl p-3 border border-stone-200 shadow-sm">
+          <p class="text-[10px] text-stone-500 font-medium">SKUs / आइटम</p>
+          <p id="kpiSkus" class="text-xl font-bold text-stone-900">0</p>
+        </div>
+        <div class="bg-white rounded-xl p-3 border border-stone-200 shadow-sm">
+          <p class="text-[10px] text-stone-500 font-medium">Total Qty / कुल</p>
+          <p id="kpiQty" class="text-xl font-bold text-amber-900">0</p>
+        </div>
+        <div class="bg-white rounded-xl p-3 border border-stone-200 shadow-sm">
+          <p class="text-[10px] text-stone-500 font-medium">Pending / बाकी</p>
+          <p id="kpiPending" class="text-xl font-bold text-blue-700">0</p>
+        </div>
+      </div>
+
+      <!-- BRAND SLIDER -->
+      <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        <button onclick="setBrand('All')" data-brand="All" class="brand-btn shrink-0 px-4 py-1.5 rounded-full text-xs font-semibold bg-amber-900 text-white">All / सभी</button>
+        <button onclick="setBrand('Greenply')" data-brand="Greenply" class="brand-btn shrink-0 px-4 py-1.5 rounded-full text-xs font-semibold bg-white text-stone-700 border border-stone-200">Greenply</button>
+        <button onclick="setBrand('CenturyPly')" data-brand="CenturyPly" class="brand-btn shrink-0 px-4 py-1.5 rounded-full text-xs font-semibold bg-white text-stone-700 border border-stone-200">CenturyPly</button>
+        <button onclick="setBrand('Everest')" data-brand="Everest" class="brand-btn shrink-0 px-4 py-1.5 rounded-full text-xs font-semibold bg-white text-stone-700 border border-stone-200">Everest</button>
+      </div>
+
+      <!-- SEARCH & FILTERS -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <input id="searchInput" oninput="renderStock()" type="text" placeholder="Search / माल खोजें..." class="px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-800" />
+        <select id="sizeFilter" onchange="renderStock()" class="px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm">
+          <option value="All">All Sizes / सभी साइज़</option>
+          <option value="8x4">8x4</option>
+          <option value="7x4">7x4</option>
+          <option value="6x4">6x4</option>
+          <option value="8x3">8x3</option>
+        </select>
+        <select id="thickFilter" onchange="renderStock()" class="px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm">
+          <option value="All">All Thickness / सभी मोटाई</option>
+          <option value="6mm">6mm</option>
+          <option value="9mm">9mm</option>
+          <option value="12mm">12mm</option>
+          <option value="16mm">16mm</option>
+          <option value="18mm">18mm</option>
+          <option value="19mm">19mm</option>
+          <option value="25mm">25mm</option>
+        </select>
+      </div>
+
+      <!-- ADD ITEM BUTTON -->
+      <button onclick="openAddItemModal()" class="w-full py-2.5 rounded-xl border-2 border-dashed border-amber-800/40 text-amber-900 font-semibold text-sm bg-amber-50/60 hover:bg-amber-100/60">
+        + Add New Product / नया माल जोड़ें
+      </button>
+
+      <!-- INVENTORY LIST -->
+      <div id="stockList" class="space-y-2"></div>
+    </section>
+
+    <!-- TAB 2: CHALLAN -->
+    <section id="tab-challan" class="hidden space-y-3">
+      <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-stone-900">Challan Entry / चालान एंट्री</h2>
+          <div class="flex rounded-lg overflow-hidden border border-stone-200 text-xs font-semibold">
+            <button id="modeInBtn" onclick="setChallanMode('IN')" class="px-3 py-1.5 bg-emerald-600 text-white">IN (+)</button>
+            <button id="modeOutBtn" onclick="setChallanMode('OUT')" class="px-3 py-1.5 bg-white text-stone-700">OUT (-)</button>
+          </div>
+        </div>
+
+        <label class="block w-full border-2 border-dashed border-stone-300 rounded-xl p-4 text-center cursor-pointer hover:bg-stone-50">
+          <span class="text-sm font-semibold text-amber-900 block">📷 Upload Challan Photo / चालान फोटो</span>
+          <span class="text-xs text-stone-500">Preview & enter items below / नीचे मैन्युअल एंट्री करें</span>
+          <input id="challanPhoto" type="file" accept="image/*" capture="environment" class="hidden" onchange="previewChallanPhoto(event)" />
+        </label>
+        <img id="challanPreview" class="hidden w-full max-h-56 object-contain rounded-xl border border-stone-200" />
+
+        <div class="grid grid-cols-2 gap-2">
+          <select id="chBrand" class="px-3 py-2 rounded-xl border border-stone-200 text-sm">
+            <option value="Greenply">Greenply</option>
+            <option value="CenturyPly">CenturyPly</option>
+            <option value="Everest">Everest</option>
+          </select>
+          <input id="chProduct" type="text" placeholder="Product Name" class="px-3 py-2 rounded-xl border border-stone-200 text-sm" />
+          <select id="chSize" class="px-3 py-2 rounded-xl border border-stone-200 text-sm">
+            <option value="8x4">8x4</option>
+            <option value="7x4">7x4</option>
+            <option value="6x4">6x4</option>
+            <option value="8x3">8x3</option>
+          </select>
+          <select id="chThick" class="px-3 py-2 rounded-xl border border-stone-200 text-sm">
+            <option value="6mm">6mm</option>
+            <option value="9mm">9mm</option>
+            <option value="12mm">12mm</option>
+            <option value="16mm">16mm</option>
+            <option value="18mm">18mm</option>
+            <option value="19mm">19mm</option>
+            <option value="25mm">25mm</option>
+          </select>
+        </div>
+        <div class="flex gap-2">
+          <input id="chQty" type="number" min="1" value="1" placeholder="Qty" class="w-28 px-3 py-2 rounded-xl border border-stone-200 text-sm" />
+          <input id="chNote" type="text" placeholder="Challan No / Note" class="flex-1 px-3 py-2 rounded-xl border border-stone-200 text-sm" />
+        </div>
+        <button onclick="submitChallan()" class="w-full py-3 rounded-xl bg-amber-900 hover:bg-amber-800 text-white font-semibold text-sm">
+          Submit Challan / चालान अपडेट करें
+        </button>
+        <p id="challanHint" class="text-[11px] text-stone-500 text-center">Staff updates go to Owner Approvals first. / स्टाफ के अपडेट मालिक की मंजूरी के लिए जाएंगे।</p>
+      </div>
+    </section>
+
+    <!-- TAB 3: APPROVALS -->
+    <section id="tab-approvals" class="hidden space-y-2">
+      <div class="flex items-center justify-between px-1">
+        <h2 class="text-base font-bold text-stone-900">Approvals / मंजूरी</h2>
+        <span class="text-xs text-stone-500">Pending staff updates</span>
+      </div>
+      <div id="approvalsList" class="space-y-2"></div>
+    </section>
+
+    <!-- TAB 4: HISTORY -->
+    <section id="tab-history" class="hidden space-y-2">
+      <div class="flex items-center justify-between px-1">
+        <h2 class="text-base font-bold text-stone-900">History / रिकॉर्ड</h2>
+        <button onclick="exportExcel()" class="text-xs font-semibold text-emerald-700 underline">Download Excel</button>
+      </div>
+      <div id="historyList" class="space-y-2"></div>
+    </section>
+
+  </main>
+
+  <!-- BOTTOM NAV -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-stone-200 shadow-lg">
+    <div class="max-w-3xl mx-auto grid grid-cols-4 text-center">
+      <button onclick="switchTab('stock')" data-tab="stock" class="nav-btn py-2.5 text-amber-900 font-semibold text-[11px]">📦 Stock<br/>माल</button>
+      <button onclick="switchTab('challan')" data-tab="challan" class="nav-btn py-2.5 text-stone-500 font-medium text-[11px]">📄 Challan<br/>चालान</button>
+      <button onclick="switchTab('approvals')" data-tab="approvals" class="nav-btn py-2.5 text-stone-500 font-medium text-[11px]">✅ Approve<br/>मंजूरी</button>
+      <button onclick="switchTab('history')" data-tab="history" class="nav-btn py-2.5 text-stone-500 font-medium text-[11px]">🕒 History<br/>रिकॉर्ड</button>
+    </div>
+  </nav>
+
+  <!-- ADD ITEM MODAL -->
+  <div id="addItemModal" class="hidden fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
+      <h3 class="font-bold text-stone-900">Add Product / नया माल जोड़ें</h3>
+      <select id="newBrand" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm">
+        <option value="Greenply">Greenply</option>
+        <option value="CenturyPly">CenturyPly</option>
+        <option value="Everest">Everest</option>
+      </select>
+      <input id="newProduct" type="text" placeholder="Product Name (e.g. Ecotec 710)" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm" />
+      <div class="grid grid-cols-2 gap-2">
+        <select id="newSize" class="px-3 py-2 rounded-xl border border-stone-200 text-sm">
+          <option value="8x4">8x4</option>
+          <option value="7x4">7x4</option>
+          <option value="6x4">6x4</option>
+          <option value="8x3">8x3</option>
+        </select>
+        <select id="newThick" class="px-3 py-2 rounded-xl border border-stone-200 text-sm">
+          <option value="6mm">6mm</option>
+          <option value="9mm">9mm</option>
+          <option value="12mm">12mm</option>
+          <option value="16mm">16mm</option>
+          <option value="18mm">18mm</option>
+          <option value="19mm">19mm</option>
+          <option value="25mm">25mm</option>
+        </select>
+      </div>
+      <input id="newQty" type="number" min="0" value="0" placeholder="Opening Qty" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm" />
+      <div class="flex gap-2">
+        <button onclick="closeAddItemModal()" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold">Cancel</button>
+        <button onclick="saveNewItem()" class="flex-1 py-2.5 rounded-xl bg-amber-900 text-white text-sm font-semibold">Save / सेव</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESET MODAL -->
+  <div id="resetModal" class="hidden fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
+      <h3 class="font-bold text-red-700">Reset All Stock to 0?</h3>
+      <p class="text-xs text-stone-600">क्या सभी आइटम का स्टॉक 0 करना है? Only Owner can do this.</p>
+      <label class="flex items-center gap-2 text-xs text-stone-700">
+        <input id="clearHistoryCheck" type="checkbox" class="rounded" />
+        Also clear history log / पुराना रिकॉर्ड भी हटाएं
+      </label>
+      <div class="flex gap-2">
+        <button onclick="closeResetModal()" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold">Cancel</button>
+        <button onclick="confirmResetZero()" class="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-sm font-semibold">Reset 0</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-stone-900 text-white text-xs px-4 py-2 rounded-full shadow-lg"></div>
+
+  <script>
+    const DEFAULT_ITEMS = [
+      { id: '1', brand: 'Greenply', productName: 'Ecotec 710', size: '8x4', thickness: '18mm', qty: 0 },
+      { id: '2', brand: 'Greenply', productName: 'Ecotec MR', size: '8x4', thickness: '12mm', qty: 0 },
+      { id: '3', brand: 'Greenply', productName: 'Sterling Wood Veneer', size: '8x4', thickness: '6mm', qty: 0 },
+      { id: '4', brand: 'CenturyPly', productName: 'Sainik 710', size: '8x4', thickness: '18mm', qty: 0 },
+      { id: '5', brand: 'CenturyPly', productName: 'Club Prime', size: '8x4', thickness: '12mm', qty: 0 },
+      { id: '6', brand: 'Everest', productName: 'Everest Ply BWP', size: '8x4', thickness: '18mm', qty: 0 },
+      { id: '7', brand: 'Everest', productName: 'Everest MR', size: '7x4', thickness: '12mm', qty: 0 },
+    ];
+
+    let state = {
+      role: 'owner',
+      selectedLoginRole: 'owner',
+      brand: 'All',
+      challanMode: 'IN',
+      items: JSON.parse(localStorage.getItem('tf_items')) || DEFAULT_ITEMS,
+      approvals: JSON.parse(localStorage.getItem('tf_approvals')) || [],
+      history: JSON.parse(localStorage.getItem('tf_history')) || []
+    };
+
+    function persist() {
+      localStorage.setItem('tf_items', JSON.stringify(state.items));
+      localStorage.setItem('tf_approvals', JSON.stringify(state.approvals));
+      localStorage.setItem('tf_history', JSON.stringify(state.history));
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2400);
+    }
+
+    function selectRole(role) {
+      state.selectedLoginRole = role;
+      document.getElementById('roleOwnerBtn').className = role === 'owner'
+        ? 'py-2.5 rounded-xl border-2 border-amber-900 bg-amber-50 text-amber-900 font-semibold text-sm'
+        : 'py-2.5 rounded-xl border border-stone-200 bg-white text-stone-700 font-semibold text-sm';
+      document.getElementById('roleStaffBtn').className = role === 'staff'
+        ? 'py-2.5 rounded-xl border-2 border-amber-900 bg-amber-50 text-amber-900 font-semibold text-sm'
+        : 'py-2.5 rounded-xl border border-stone-200 bg-white text-stone-700 font-semibold text-sm';
+    }
+
+    function doLogin() {
+      const pin = document.getElementById('pinInput').value.trim();
+      const err = document.getElementById('loginError');
+      const ok = (state.selectedLoginRole === 'owner' && pin === '1234') ||
+                 (state.selectedLoginRole === 'staff' && pin === '0000');
+      if (!ok) {
+        err.classList.remove('hidden');
+        return;
+      }
+      err.classList.add('hidden');
+      state.role = state.selectedLoginRole;
+      document.getElementById('roleBadge').textContent = state.role.toUpperCase();
+      document.getElementById('resetZeroBtn').style.display = state.role === 'owner' ? 'inline-block' : 'none';
+      document.getElementById('loginModal').classList.add('hidden');
+      renderAll();
+      showToast(`Logged in as ${state.role.toUpperCase()}`);
+    }
+
+    function logout() {
+      document.getElementById('pinInput').value = '';
+      document.getElementById('loginModal').classList.remove('hidden');
+    }
+
+    function switchTab(tab) {
+      ['stock','challan','approvals','history'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+      });
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.className = active
+          ? 'nav-btn py-2.5 text-amber-900 font-semibold text-[11px]'
+          : 'nav-btn py-2.5 text-stone-500 font-medium text-[11px]';
+      });
+      renderAll();
+    }
+
+    function setBrand(brand) {
+      state.brand = brand;
+      document.querySelectorAll('.brand-btn').forEach(b => {
+        const active = b.dataset.brand === brand;
+        b.className = active
+          ? 'brand-btn shrink-0 px-4 py-1.5 rounded-full text-xs font-semibold bg-amber-900 text-white'
+          : 'brand-btn shrink-0 px-4 py-1.5 rounded-full text-xs font-semibold bg-white text-stone-700 border border-stone-200';
+      });
+      renderStock();
+    }
+
+    function setChallanMode(mode) {
+      state.challanMode = mode;
+      document.getElementById('modeInBtn').className = mode === 'IN' ? 'px-3 py-1.5 bg-emerald-600 text-white' : 'px-3 py-1.5 bg-white text-stone-700';
+      document.getElementById('modeOutBtn').className = mode === 'OUT' ? 'px-3 py-1.5 bg-red-600 text-white' : 'px-3 py-1.5 bg-white text-stone-700';
+    }
+
+    function previewChallanPhoto(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const img = document.getElementById('challanPreview');
+      img.src = URL.createObjectURL(file);
+      img.classList.remove('hidden');
+      showToast('Photo attached / फोटो जुड़ गया');
+    }
+
+    function applyStockChange(brand, productName, size, thickness, delta, note, by) {
+      let item = state.items.find(i =>
+        i.brand === brand &&
+        i.productName.toLowerCase() === productName.toLowerCase() &&
+        i.size === size &&
+        i.thickness === thickness
+      );
+      if (!item) {
+        item = { id: String(Date.now() + Math.random()), brand, productName, size, thickness, qty: 0 };
+        state.items.unshift(item);
+      }
+      item.qty = Math.max(0, Number(item.qty) + Number(delta));
+      state.history.unshift({
+        id: String(Date.now()),
+        time: new Date().toLocaleString(),
+        type: delta >= 0 ? 'IN' : 'OUT',
+        brand, productName, size, thickness,
+        qtyChange: delta,
+        note: note || '-',
+        by
+      });
+      persist();
+    }
+
+    function quickAdjust(id, delta) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      if (state.role === 'owner') {
+        applyStockChange(item.brand, item.productName, item.size, item.thickness, delta, 'Quick adjust', 'Owner');
+        showToast('Stock updated / स्टॉक अपडेट हुआ');
+      } else {
+        state.approvals.unshift({
+          id: String(Date.now()),
+          time: new Date().toLocaleString(),
+          brand: item.brand,
+          productName: item.productName,
+          size: item.size,
+          thickness: item.thickness,
+          delta,
+          note: 'Quick adjust (Staff)',
+          by: 'Staff'
+        });
+        persist();
+        showToast('Sent for Owner approval / मंजूरी के लिए भेजा गया');
+      }
+      renderAll();
+    }
+
+    function submitChallan() {
+      const brand = document.getElementById('chBrand').value;
+      const productName = document.getElementById('chProduct').value.trim();
+      const size = document.getElementById('chSize').value;
+      const thickness = document.getElementById('chThick').value;
+      const qty = parseInt(document.getElementById('chQty').value, 10) || 0;
+      const note = document.getElementById('chNote').value.trim() || 'Challan entry';
+      if (!productName || qty <= 0) {
+        showToast('Enter product name & qty');
+        return;
+      }
+      const delta = state.challanMode === 'IN' ? qty : -qty;
+      if (state.role === 'owner') {
+        applyStockChange(brand, productName, size, thickness, delta, note, 'Owner');
+        showToast('Challan updated / चालान अपडेट हुआ');
+      } else {
+        state.approvals.unshift({
+          id: String(Date.now()),
+          time: new Date().toLocaleString(),
+          brand, productName, size, thickness, delta, note, by: 'Staff'
+        });
+        persist();
+        showToast('Sent for Owner approval');
+      }
+      document.getElementById('chProduct').value = '';
+      document.getElementById('chNote').value = '';
+      document.getElementById('chQty').value = '1';
+      renderAll();
+    }
+
+    function approveRequest(id) {
+      if (state.role !== 'owner') return;
+      const req = state.approvals.find(a => a.id === id);
+      if (!req) return;
+      applyStockChange(req.brand, req.productName, req.size, req.thickness, req.delta, `${req.note} (Approved)`, 'Owner');
+      state.approvals = state.approvals.filter(a => a.id !== id);
+      persist();
+      renderAll();
+      showToast('Approved & Updated / मंजूर किया गया');
+    }
+
+    function rejectRequest(id) {
+      if (state.role !== 'owner') return;
+      state.approvals = state.approvals.filter(a => a.id !== id);
+      persist();
+      renderAll();
+      showToast('Rejected / रद्द किया गया');
+    }
+
+    function openAddItemModal() { document.getElementById('addItemModal').classList.remove('hidden'); }
+    function closeAddItemModal() { document.getElementById('addItemModal').classList.add('hidden'); }
+    function saveNewItem() {
+      const brand = document.getElementById('newBrand').value;
+      const productName = document.getElementById('newProduct').value.trim();
+      const size = document.getElementById('newSize').value;
+      const thickness = document.getElementById('newThick').value;
+      const qty = parseInt(document.getElementById('newQty').value, 10) || 0;
+      if (!productName) return showToast('Enter product name');
+      state.items.unshift({ id: String(Date.now()), brand, productName, size, thickness, qty });
+      persist();
+      closeAddItemModal();
+      document.getElementById('newProduct').value = '';
+      renderAll();
+      showToast('Product added / आइटम जोड़ा गया');
+    }
+
+    function openResetModal() { document.getElementById('resetModal').classList.remove('hidden'); }
+    function closeResetModal() { document.getElementById('resetModal').classList.add('hidden'); }
+    function confirmResetZero() {
+      if (state.role !== 'owner') return;
+      state.items.forEach(i => i.qty = 0);
+      if (document.getElementById('clearHistoryCheck').checked) {
+        state.history = [];
+      } else {
+        state.history.unshift({
+          id: String(Date.now()), time: new Date().toLocaleString(),
+          type: 'RESET', brand: 'ALL', productName: 'Reset All to 0', size: '-', thickness: '-', qtyChange: 0, note: 'Owner reset', by: 'Owner'
+        });
+      }
+      persist();
+      closeResetModal();
+      renderAll();
+      showToast('All stock reset to 0');
+    }
+
+    function exportExcel() {
+      const wb = XLSX.utils.book_new();
+      const wsStock = XLSX.utils.json_to_sheet(state.items.map(({brand, productName, size, thickness, qty}) => ({
+        Brand: brand, Product: productName, Size: size, Thickness: thickness, Qty: qty
+      })));
+      const wsHistory = XLSX.utils.json_to_sheet(state.history);
+      XLSX.utils.book_append_sheet(wb, wsStock, 'Inventory');
+      XLSX.utils.book_append_sheet(wb, wsHistory, 'History');
+      XLSX.writeFile(wb, 'TimberFlow_Ply_Stock.xlsx');
+      showToast('Excel downloaded!');
+    }
+
+    function renderStock() {
+      const q = document.getElementById('searchInput').value.toLowerCase();
+      const s = document.getElementById('sizeFilter').value;
+      const t = document.getElementById('thickFilter').value;
+      const filtered = state.items.filter(i => {
+        if (state.brand !== 'All' && i.brand !== state.brand) return false;
+        if (s !== 'All' && i.size !== s) return false;
+        if (t !== 'All' && i.thickness !== t) return false;
+        if (q && !`${i.brand} ${i.productName} ${i.size} ${i.thickness}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      document.getElementById('kpiSkus').textContent = state.items.length;
+      document.getElementById('kpiQty').textContent = state.items.reduce((a,b) => a + Number(b.qty), 0);
+      document.getElementById('kpiPending').textContent = state.approvals.length;
+
+      const el = document.getElementById('stockList');
+      if (!filtered.length) {
+        el.innerHTML = `<div class="bg-white rounded-xl p-6 text-center text-sm text-stone-500 border border-stone-200">No items found / कोई माल नहीं मिला</div>`;
+        return;
+      }
+      el.innerHTML = filtered.map(i => `
+        <div class="bg-white rounded-xl p-3 border border-stone-200 shadow-sm flex items-center justify-between gap-2">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wide text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded">${i.brand}</span>
+            <p class="font-semibold text-sm text-stone-900 mt-0.5">${i.productName}</p>
+            <p class="text-xs text-stone-500">${i.size} • ${i.thickness}</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="quickAdjust('${i.id}', -1)" class="w-8 h-8 rounded-lg bg-stone-100 hover:bg-stone-200 font-bold text-stone-700">-</button>
+            <span class="min-w-[2.2rem] text-center font-bold text-base text-stone-900">${i.qty}</span>
+            <button onclick="quickAdjust('${i.id}', 1)" class="w-8 h-8 rounded-lg bg-amber-900 hover:bg-amber-800 font-bold text-white">+</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderApprovals() {
+      const el = document.getElementById('approvalsList');
+      if (!state.approvals.length) {
+        el.innerHTML = `<div class="bg-white rounded-xl p-6 text-center text-sm text-stone-500 border border-stone-200">No pending approvals / कोई पेंडिंग नहीं</div>`;
+        return;
+      }
+      el.innerHTML = state.approvals.map(a => `
+        <div class="bg-white rounded-xl p-3 border border-blue-200 shadow-sm flex items-center justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold ${a.delta >= 0 ? 'text-emerald-700' : 'text-red-600'}">${a.delta >= 0 ? '+' : ''}${a.delta} • ${a.brand} ${a.productName}</p>
+            <p class="text-[11px] text-stone-500">${a.size} • ${a.thickness} • ${a.note}</p>
+            <p class="text-[10px] text-stone-400">${a.time}</p>
+          </div>
+          ${state.role === 'owner' ? `
+            <div class="flex gap-1.5">
+              <button onclick="approveRequest('${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Approve</button>
+              <button onclick="rejectRequest('${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-stone-200 text-stone-700 text-xs font-semibold">Reject</button>
+            </div>
+          ` : `<span class="text-[10px] px-2 py-1 rounded bg-amber-100 text-amber-900 font-semibold">Pending</span>`}
+        </div>
+      `).join('');
+    }
+
+    function renderHistory() {
+      const el = document.getElementById('historyList');
+      if (!state.history.length) {
+        el.innerHTML = `<div class="bg-white rounded-xl p-6 text-center text-sm text-stone-500 border border-stone-200">No history yet / कोई रिकॉर्ड नहीं</div>`;
+        return;
+      }
+      el.innerHTML = state.history.map(h => `
+        <div class="bg-white rounded-xl p-3 border border-stone-200 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold text-stone-900">${h.brand} ${h.productName} <span class="text-stone-400 font-normal">(${h.size} • ${h.thickness})</span></p>
+            <p class="text-[11px] text-stone-500">${h.note} • ${h.by} • ${h.time}</p>
+          </div>
+          <span class="text-xs font-bold px-2 py-1 rounded-full ${h.type === 'IN' ? 'bg-emerald-100 text-emerald-800' : h.type === 'OUT' ? 'bg-red-100 text-red-800' : 'bg-stone-200 text-stone-800'}">
+            ${h.type === 'RESET' ? 'RESET' : (h.qtyChange > 0 ? '+' : '') + h.qtyChange}
+          </span>
+        </div>
+      `).join('');
+    }
+
+    function renderAll() {
+      renderStock();
+      renderApprovals();
+      renderHistory();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
